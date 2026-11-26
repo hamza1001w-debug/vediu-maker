@@ -1,0 +1,8 @@
+node_modules
+.npm-cache
+.venv
+.git
+.env
+data
+apps
+**/__pycache__

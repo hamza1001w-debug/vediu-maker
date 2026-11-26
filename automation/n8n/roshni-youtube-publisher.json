@@ -1,0 +1,244 @@
+{
+  "name": "Roshni Youtube Publisher",
+  "nodes": [
+    {
+      "id": "publish-trigger",
+      "name": "Publish trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "roshni-publish",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "require-youtube-only",
+      "name": "Require YouTube only",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "platform-check",
+              "leftValue": "={{ JSON.stringify($json.body.platforms) }}",
+              "rightValue": "[\"YouTube\"]",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "create-upload-session",
+      "name": "Create upload session",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://www.googleapis.com/upload/youtube/v3/videos",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "uploadType",
+              "value": "resumable"
+            },
+            {
+              "name": "part",
+              "value": "snippet,status"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Upload-Content-Type",
+              "value": "video/mp4"
+            },
+            {
+              "name": "X-Upload-Content-Length",
+              "value": "={{ String($(\"Publish trigger\").item.json.body.bytes) }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({snippet:{title: $(\"Publish trigger\").item.json.body.title.slice(0,100), description:\"Original fictional Urdu motivational story. AI-generated visuals and narration.\", categoryId:\"22\"},status:{privacyStatus:\"private\",selfDeclaredMadeForKids:false,containsSyntheticMedia:true}}) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "text"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "download-approved-mp4",
+      "name": "Download approved MP4",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "url": "={{ $(\"Publish trigger\").item.json.body.media_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          },
+          "timeout": 180000
+        }
+      }
+    },
+    {
+      "id": "upload-mp4-to-youtube",
+      "name": "Upload MP4 to YouTube",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $(\"Create upload session\").item.json.headers.location }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "video/mp4"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 300000
+        }
+      }
+    },
+    {
+      "id": "record-platform-receipt",
+      "name": "Record platform receipt",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $(\"Publish trigger\").item.json.body.receipt_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({platform:\"YouTube\",external_id:$json.id}) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Publish trigger": {
+      "main": [
+        [
+          {
+            "node": "Require YouTube only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Require YouTube only": {
+      "main": [
+        [
+          {
+            "node": "Create upload session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create upload session": {
+      "main": [
+        [
+          {
+            "node": "Download approved MP4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download approved MP4": {
+      "main": [
+        [
+          {
+            "node": "Upload MP4 to YouTube",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload MP4 to YouTube": {
+      "main": [
+        [
+          {
+            "node": "Record platform receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

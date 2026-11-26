@@ -1,0 +1,12 @@
+node_modules/
+.npm-cache/
+.next/
+dist/
+.env
+data/
+__pycache__/
+*.pyc
+*.tsbuildinfo
+.venv/
+.venv-models/
+.preview/

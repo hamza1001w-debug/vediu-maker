@@ -1,0 +1,13 @@
+{
+  "name": "roshni-studio",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build --workspaces --if-present",
+    "test": "node scripts/test.mjs",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  }
+}

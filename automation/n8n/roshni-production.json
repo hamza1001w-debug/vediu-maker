@@ -1,0 +1,62 @@
+{
+  "name": "Roshni Production",
+  "nodes": [
+    {
+      "id": "production-trigger",
+      "name": "Production trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "roshni-produce",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "start-real-production",
+      "name": "Start real production",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        300,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://agent:8000/videos",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({topic: $json.body.topic, duration: $json.body.duration || 30, provider: \"XAI\", output: $json.body.output || \"video\", visual_mode: $json.body.visual_mode || \"generated_video\", language: $json.body.language || \"ur\", translate: $json.body.translate === true, voice: $json.body.voice !== false, subtitles: $json.body.subtitles !== false, confirm_paid: $json.body.confirm_paid === true}) }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Production trigger": {
+      "main": [
+        [
+          {
+            "node": "Start real production",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
