@@ -1,70 +1,268 @@
 'use client';
-import {ProductionDossier} from './production-dossier';
-import {LocalEditor} from './local-editor';
-import {useEffect, useState} from 'react';
-import dynamic from 'next/dynamic';
-import {ProductionOverview} from './production-monitor';
-import {workspacePages,WorkspaceTabs} from './workspace-navigation';
-const ProductionMonitor=dynamic(()=>import('./workflow-canvas').then(module=>module.WorkflowCanvas),{loading:()=> <div className="component-loading" role="status">Loading workflow canvas...</div>});
-const EstimateDialog=dynamic(()=>import('./estimate-dialog').then(module=>module.EstimateDialog),{loading:()=> <div className="modal-backdrop"><div className="component-loading" role="status">Loading production settings...</div></div>});
-const BillingDashboard=dynamic(()=>import('./billing-dashboard').then(module=>module.BillingDashboard),{loading:()=> <div className="component-loading" role="status">Loading usage workspace...</div>});
-const FinalReview=dynamic(()=>import('./final-review').then(module=>module.FinalReview),{loading:()=> <div className="component-loading" role="status">Loading review workspace...</div>});
-import type {Billing} from './studio-types';
 
-type CreationOptions = {scene_count?:number;script_provider?:'xAI'|'OpenAI';quality?:'economy'|'standard'|'high';script_model?:string;visual_model?:string;output:'video'|'images';visual_mode:'animated_images'|'generated_video';language:'ur'|'en';translate:boolean;voice:boolean;subtitles:boolean};
-type Scene = {id:number;narration:string;prompt:string;status:string;start?:number;end?:number};
-type Video = {assets?:{name:string;url:string;bytes:number}[];budget_approval?:import('./studio-types').Quote;parent_id?:string;revision?:number;updated_at?:string;options?:CreationOptions;nodes?:Record<string,import('./studio-types').AgentState>;id:string;title:string;topic:string;duration:number;status:string;provider:string;scenes:Scene[];error?:string;render?:{mp4?:string;duration:number;bytes:number;images?:{url:string;name:string}[];zip?:string};schedule?:{at:string;platforms:string[]};receipts?:{platform:string;external_id:string}[]};
-type Provider = {name:string;status:string;detail:string};
-type Studio = {billing?:Billing;workflow_version?:number;restart_required?:boolean;mode:string;videos:Video[];providers:Provider[];publish_platforms:string[];character:{name:string;description:string;voice:string}};
-type IconName = 'grid'|'workflow'|'film'|'clock'|'plug'|'brain'|'play'|'plus'|'arrow'|'check'|'settings'|'search'|'voice'|'upload'|'external'|'close';
-function Icon({name,size=20}:{name:IconName;size?:number}) {
- const paths:Record<IconName,React.ReactNode> = {
-  grid:<><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></>,
-  workflow:<><rect x="2" y="9" width="6" height="6" rx="2"/><rect x="16" y="2" width="6" height="6" rx="2"/><rect x="16" y="16" width="6" height="6" rx="2"/><path d="M8 12h4V5h4M12 12v7h4"/></>,
-  film:<><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></>,
-  clock:<><circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/></>,
-  plug:<><path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></>,
-  brain:<><path d="M12 5c-4-5-9 1-6 4-5 1-4 8 0 8 0 5 6 5 6 1V5zm0 0c4-5 9 1 6 4 5 1 4 8 0 8 0 5-6 5-6 1M8 8v4H5m11-4v4h3M8 16h4m4 0h-4"/></>,
-  play:<path d="m9 5 11 7-11 7z"/>, plus:<path d="M12 5v14M5 12h14"/>,arrow:<path d="M5 12h14m-5-5 5 5-5 5"/>,check:<path d="m5 12 4 4L19 6"/>,
-  settings:<><circle cx="12" cy="12" r="3"/><path d="m9 3-1 3-3 1-2 5 3 2v4l5 3 3-2 4-1 3-5-2-3-1-4-5-3z"/></>,
-  search:<><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></>,
-  voice:<><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></>,
-  upload:<><path d="M12 16V3m-5 5 5-5 5 5M4 16v4h16v-4"/></>,
-  external:<><path d="M14 3h7v7m0-7L10 14M10 4H4v16h16v-6"/></>,close:<path d="m6 6 12 12M6 18 18 6"/>
- };
- return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
+import { useEffect, useState, type FormEvent } from 'react';
+
+type Models = {
+  ready: boolean;
+  builtin?: boolean;
+  script_ready?: boolean;
+  motion_ready?: boolean;
+  voice_languages?: string[];
+  url?: string;
+  message: string;
+  setup?: { status: string; message?: string };
+};
+type Job = {
+  id: string;
+  title: string;
+  kind?: string;
+  status: string;
+  progress?: string;
+  error?: string;
+  nodes?: Record<string, { status: string }>;
+  exports?: { file: string }[];
+  local_result?: { script?: unknown };
+  video_url?: string;
+};
+const pages = ['Create video', 'Live workflow', 'Video library', 'Local models'] as const;
+type Screen = typeof pages[number];
+const stages = {
+  idea: 'Idea', planning: 'Production plan', script: 'Script', script_review: 'Script review',
+  character: 'Character', voice: 'Voiceover', visuals: 'Scene generation', render: 'MP4 assembly',
+  backend: 'Local model server', captions: 'Subtitles', qa: 'Quality check',
+  review: 'Final review', publish: 'Publishing'
+};
+const stateLabels: Record<string, string> = {
+  complete: 'Completed', ready: 'Ready', running: 'Running now', generating: 'In progress',
+  waiting: 'Waiting', not_recorded: 'Unrecorded', interrupted: 'Interrupted',
+  awaiting_approval: 'Awaiting approval'
+};
+const label = (status: string) => stateLabels[status] || status.replaceAll('_', ' ');
+const active = (job: Job) => ['generating', 'rendering', 'writing', 'queued'].includes(job.status);
+const videoUrl = (job: Job) => {
+  const filename = job.exports?.filter(item => item.file.endsWith('.mp4')).at(-1)?.file;
+  return job.video_url || (filename ? `/api/local/files/${job.id}/${filename}` : undefined);
+};
+
+async function request<T>(path: string, body?: unknown): Promise<T> {
+  const response = await fetch('/api/local/' + path, {
+    cache: 'no-store',
+    ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  });
+  const result = await response.json();
+  if (!response.ok) throw Error(typeof result.message === 'string' ? result.message : 'Local service request failed.');
+  return result;
 }
-const statusLabel:Record<string,string>={paused:'Paused',cancelled:'Cancelled',draft:'Draft',rejected:'Rejected',changes_requested:'Changes requested',images_ready:'Images ready',queued:'Queued',writing:'Writing script',generating:'Generating scenes',rendering:'Rendering MP4',review:'Ready for review',approved:'Approved',scheduled:'Scheduled',dispatched:'Awaiting receipts',dispatching:'Dispatching',failed:'Run failed',interrupted:'Interrupted',dispatch_failed:'Dispatch failed',publish_partial:'Partially published',published:'Published'};
 
-export default function Page(){
- const [theme,setTheme]=useState('dark'),[themeLoaded,setThemeLoaded]=useState(false),[collapsed,setCollapsed]=useState(false);
- const [sections,setSections]=useState<Record<string,string>>({});
- useEffect(()=>{try{setTheme(localStorage.getItem('studio-theme')==='light'?'light':'dark');setCollapsed(localStorage.getItem('studio-sidebar')==='collapsed')}catch{}setThemeLoaded(true)},[]);
- useEffect(()=>{if(!themeLoaded)return;document.documentElement.dataset.theme=theme;try{localStorage.setItem('studio-theme',theme)}catch{}},[theme,themeLoaded]);
- useEffect(()=>{if(themeLoaded)try{localStorage.setItem('studio-sidebar',collapsed?'collapsed':'expanded')}catch{}},[collapsed,themeLoaded]);
- const [editorProject,setEditorProject]=useState('');
- const [connected,setConnected]=useState(false),[studio,setStudio]=useState<Studio|null>(null),[tab,setTab]=useState('Workflow'),[selected,setSelected]=useState(''),[node,setNode]=useState('script'),[modal,setModal]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[query,setQuery]=useState(''),[date,setDate]=useState(''),[platforms,setPlatforms]=useState<string[]>([]);
- async function refresh(){const r=await fetch('/api/studio',{cache:'no-store'});if(!r.ok)throw Error('Studio service unavailable. Start the project with npm.cmd run dev.');const data=await r.json();if(data.mode!=='live')throw Error('An older sandbox server is still running. Stop your existing dev terminal with Ctrl+C, then run npm.cmd run dev again.');setStudio(data);setConnected(true);if(data.workflow_version!==4||data.restart_required){setError('Engine update required: stop the old dev terminal with Ctrl+C, then run npm.cmd run dev again. New paid productions are blocked until restart.');return;}setError(previous=>previous.startsWith('Studio service unavailable')||previous.startsWith('An older sandbox server')||previous.startsWith('Engine update required')?'':previous);}
- useEffect(()=>{let active=true;refresh().catch(e=>{setConnected(false);setError(e.message)});const stream=new EventSource('/api/events');stream.addEventListener('studio',event=>{if(!active)return;try{const data=JSON.parse((event as MessageEvent).data);if(data.mode==='live'){setStudio(data);setConnected(true);setError(previous=>previous.startsWith('Studio service unavailable')?'':previous)}}catch{setConnected(false)}});stream.onerror=()=>{if(active)setConnected(false)};const fallback=setInterval(()=>{if(stream.readyState!==EventSource.OPEN)refresh().catch(()=>setConnected(false))},10000);return()=>{active=false;clearInterval(fallback);stream.close()}},[]);
+export default function Page() {
+  const [screen, setScreen] = useState<Screen>('Create video');
+  const [mode, setMode] = useState<'video' | 'script'>('video');
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [models, setModels] = useState<Models>();
+  const [selected, setSelected] = useState('');
+  const [title, setTitle] = useState('');
+  const [brief, setBrief] = useState('');
+  const [script, setScript] = useState('');
+  const [language, setLanguage] = useState('en');
+  const [duration, setDuration] = useState(15);
+  const [voice, setVoice] = useState(false);
+  const [subtitles, setSubtitles] = useState(false);
+  const [address, setAddress] = useState('');
+  const [error, setError] = useState('');
+  const [pollError, setPollError] = useState('');
+  const [busy, setBusy] = useState(false);
 
- async function post(path:string,body:unknown={}){setBusy(true);setError('');setNotice('');try{if(studio?.workflow_version!==4||studio?.restart_required)throw Error('Engine update required: restart the app before continuing. No paid request was sent.');const r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Error(typeof data.message==='string'?data.message:'Request failed');await refresh();return data;}catch(e){setError(e instanceof Error?e.message:'Request failed')}finally{setBusy(false)}}
- const videos=studio?.videos||[],providers=studio?.providers||[];
- const page=workspacePages.find(item=>item.name===tab)||workspacePages[0];
- const section=sections[tab]||page.initial;
- const setSection=(value:string)=>setSections(previous=>({...previous,[tab]:value}));
- const ready=studio?.workflow_version===4&&!studio?.restart_required&&providers.find(p=>p.name==='xAI')?.status==='configured'&&providers.find(p=>p.name==='FFmpeg')?.status==='ready';
- const running=videos.filter(v=>['queued','writing','generating','rendering'].includes(v.status)).length;
- const completed=videos.filter(v=>v.render).length;
- const published=videos.filter(v=>v.status==='published').length;
- const visible=videos.filter(v=>(v.title+' '+v.topic).toLowerCase().includes(query.toLowerCase())&&(tab!=='Video library'||section==='All productions'||section==='Awaiting review'&&['review','images_ready'].includes(v.status)||section==='Approved'&&v.status==='approved'||section==='Drafts & changes'&&['draft','changes_requested','rejected'].includes(v.status)));
- const video=tab==='Video library'?(visible.find(v=>v.id===selected)||visible[0]):videos.find(v=>v.id===selected)||videos.find(v=>['queued','writing','generating','rendering'].includes(v.status))||videos[0];
- return <div className={"studio-shell "+(collapsed?"navigation-collapsed":"")}><aside className="sidebar"><a href="/" className="logo"><span className="logo-mark"><Icon name="workflow" size={24}/></span><span>roshni<span className="logo-light">flow</span><small>AI VIDEO AUTOMATION</small></span></a><div className="workspace-switch"><span className="workspace-avatar">A</span><div>Ayaan Studio<small>Personal workspace</small></div><span className="chevron">⌄</span></div><nav className="workspace-navigation" aria-label="Main navigation">{['PRODUCTION','WORKSPACE','MANAGEMENT'].map(group=><div className="nav-group" key={group}><div className="nav-label">{group}</div>{workspacePages.filter(item=>item.group===group).map(item=><button title={collapsed?item.label:undefined} aria-label={item.label} aria-current={tab===item.name?'page':undefined} className={tab===item.name?'nav-active':''} key={item.name} onClick={()=>setTab(item.name)}><Icon name={item.icon as IconName} size={20}/><span className="nav-text">{item.label}</span>{item.name==='Workflow'&&running>0&&<span className="nav-count">{running}</span>}</button>)}</div>)}</nav><div className="nav-label workflows-label">YOUR WORKFLOWS <span>01</span></div><button className="workflow-name" onClick={()=>setTab('Workflow')}><span className="tiny-dot"/> Urdu Story Factory</button><div className="sidebar-footer"><div className="local-status"><span className={connected?'online-dot':'offline-dot'}/>{connected?'Local engine online':'Engine disconnected'}</div><small>Real providers · Local media</small><button onClick={()=>setTab('Connections')}><Icon name="settings" size={17}/> Workspace settings <span>↗</span></button><div className="profile"><span className="profile-avatar">A</span><div>Solo creator<small>Ayaan Studio</small></div><span className="profile-badge">LOCAL</span></div></div></aside><div className="main-shell"><header className="topbar"><button className="sidebar-toggle" aria-label={collapsed?"Expand navigation":"Collapse navigation"} onClick={()=>setCollapsed(c=>!c)}>&#9776;</button><div className="crumb"><Icon name="grid" size={16}/><span>Workspace</span><span>/</span><b>{tab}</b></div><div className="top-actions"><button className="theme-toggle" onClick={()=>setTheme(t=>t==='dark'?'light':'dark')}>{theme==='dark'?'Light theme':'Dark theme'}</button><a href="http://127.0.0.1:5678" target="_blank" rel="noreferrer" className="n8n-link"><span className="n8n-symbol">⌘</span> Open n8n <Icon name="external" size={12}/></a><span className="divider"/><span className={connected?"online-dot":"offline-dot"}/><span className="live-label">{connected?"Live workspace":"Offline workspace"}</span><span className="profile-avatar small">A</span></div></header><main><div className="page-title"><div><div className="eyebrow">YOUR PRODUCTION WORKSPACE</div><h1>{page.label}</h1><p>{page.description}</p></div><button className="primary new-button" onClick={()=>setModal(true)}><Icon name="plus" size={16}/> New production</button></div><WorkspaceTabs items={page.tabs} value={section} onChange={setSection}/><div className="studio-content" id="workspace-panel" role="tabpanel" aria-labelledby={"page-section-"+page.tabs.findIndex(item=>item===section)} data-page={tab} data-section={section}>{studio&&(studio.workflow_version!==4||studio.restart_required)&&<div className="message error" role="status">The production engine was upgraded. Restart the app with npm.cmd run dev to enable live events, billing and approved generation.</div>}{!connected&&studio&&<div className="message error" role="status">Connection lost. Showing the last received checkpoints; reconnecting automatically.</div>}{error&&<div className="message error" role="alert">{error}<button aria-label="Dismiss error" onClick={()=>setError('')}><Icon name="close" size={15}/></button></div>}{notice&&<div className="message success" role="status">{notice}</div>}{tab==='Workflow'&&section==='Overview'&&<ProductionOverview runs={videos} connected={connected} onCreate={()=>setModal(true)} onInspect={id=>{setSelected(id);setTab('Video library')}}/>}{tab==='Workflow'&&section==='Overview'&&<div className="stats-grid">{[{label:'Creations ready',value:completed,icon:'film' as IconName,description:'MP4 files and image sets',color:'cyan'},{label:'Active productions',value:running,icon:'workflow' as IconName,description:'Live production jobs',color:'blue'},{label:'Scheduled',value:videos.filter(v=>v.status==='scheduled').length,icon:'clock' as IconName,description:'Approved & in the queue',color:'violet'},{label:'Published',value:published,icon:'upload' as IconName,description:'Confirmed platform receipts',color:'pink'}].map(s=><div className={'stat-card '+s.color} key={s.label}><div className="stat-top"><span>{s.label}</span><Icon name={s.icon} size={17}/></div><strong>{String(s.value).padStart(2,'0')}</strong><small><span className="stat-tick"/> {s.description}</small></div>)}</div>}
- {tab==='Workflow'&&<>{section==='Live workflow'&&<ProductionMonitor runs={videos} run={video} selectedNode={node} onSelect={setSelected} onNode={setNode} billing={studio?.billing} onAction={post} theme={theme==='light'?'light':'dark'}/>}<section className={"recent-panel monitor-recent "+(section==='Live workflow'?'section-hidden':'')}><div className="section-heading"><h2>Production history <span>{videos.length}</span></h2><button onClick={()=>setTab('Video library')}>Open library <Icon name="arrow" size={14}/></button></div><div className="table-head"><span>PRODUCTION / STORY</span><span>STATUS</span><span>LENGTH</span></div>{!videos.length?<div className="empty-state"><Icon name="film" size={28}/><h3>A space for your next idea.</h3><p>Create your first production to follow every agent here.</p><button onClick={()=>setModal(true)}>New production &rarr;</button></div>:videos.slice(0,5).map(v=><button className={'production-row '+(video?.id===v.id?'row-selected':'')} key={v.id} onClick={()=>setSelected(v.id)}><div className="production-name"><span className="mini-thumbnail"><Icon name={v.options?.output==='images'?'grid':'film'} size={18}/></span><div><b>{v.title}</b><small>{v.options?.language==='en'?'English':'Urdu'} / {v.options?.output==='images'?'Image collection':'Video production'} / {v.id.slice(0,8)}</small></div></div><span className={'status '+v.status}>{statusLabel[v.status]||v.status}</span><span>{v.options?.output==='images'?`${v.scenes.length} imgs`:`${Math.round(v.render?.duration||v.duration)}s`}</span></button>)}</section></>}
- {tab==='Usage & budgets'&&<BillingDashboard view={section} onViewChange={setSection} billing={studio?.billing} runs={videos} onRefresh={()=>refresh().catch(e=>setError(e.message))}/>}
- {tab==='Connections'&&<><div className="connection-guide"><Icon name="plug" size={21}/><div><h2>Connect once. Create from one workspace.</h2><p>Copy .env.example to .env, enter your keys locally, and restart the app. Credentials stay on your machine. “Configured” means a key is present; the first run verifies access.</p></div></div><div className="provider-grid">{providers.map(p=><section className="provider-card" key={p.name}><div className="provider-top"><span className={'provider-logo '+(p.name==='n8n'?'pink':'cyan')}><Icon name={p.name==='FFmpeg'?'film':p.name==='n8n'?'workflow':'plug'} size={24}/></span><span className={'connection-status '+p.status}>{p.status}</span></div><h2>{p.name}</h2><p>{p.detail}</p><code>{p.name==='xAI'?'XAI_API_KEY':p.name==='n8n'?'N8N_PUBLISH_WEBHOOK':p.name==='FFmpeg'?'Local rendering engine':p.name==='OpenAI'?'OPENAI_API_KEY / OPENAI_SCRIPT_MODEL':'Backend configuration'}</code></section>)}</div><section className="info-card"><h2>n8n automation</h2><p>Import the production and YouTube publishing workflows from the project’s automation/n8n folder. Start n8n using the Docker Compose setup. Add credentials in n8n, activate your workflows, and configure only the platforms you have connected.</p><a className="secondary" href="http://127.0.0.1:5678" target="_blank" rel="noreferrer">Open local n8n <Icon name="external" size={14}/></a></section></>}
- {tab==='Editor'&&<LocalEditor section={section} productions={videos} initialProjectId={editorProject}/>}
- {tab==='Video library'&&<section className="library-panel"><div className="section-heading"><h2>Production library <span>{videos.length}</span></h2><label className="search-box"><Icon name="search" size={15}/><input aria-label="Search productions" placeholder="Search stories…" value={query} onChange={e=>setQuery(e.target.value)}/></label></div><div className="library-layout"><div className="library-list">{!visible.length&&<div className="empty-state"><Icon name="film" size={28}/><h3>No productions yet.</h3><p>Your generated images and videos will appear here.</p></div>}{visible.map(v=><button className={'library-item '+(v.id===video?.id?'row-selected':'')} key={v.id} onClick={()=>{setSelected(v.id)}}><span className="mini-thumbnail"><Icon name="film" size={19}/></span><div><b>{v.title}</b><small>{v.duration}s · Urdu</small><span className={'status '+v.status}>{statusLabel[v.status]}</span></div></button>)}</div><div className="production-detail">{video?<><div className="detail-heading"><div><span className="eyebrow">PRODUCTION / {video.id.slice(0,8)}</span><h2>{video.title}</h2></div><span className={'status '+video.status}>{statusLabel[video.status]}</span></div>{video.error&&<div className="message error">{video.error}</div>}{video.render?.images?<div className="image-result"><h3>Your generated images</h3><div className="image-grid">{video.render.images.map(image=><a href={image.url} download={image.name} key={image.url}><img src={image.url} alt={image.name} loading="lazy" decoding="async"/><span>Download {image.name}</span></a>)}</div><a className="primary" href={video.render.zip} download>Download all images (ZIP)</a></div>:video.render?.mp4?<><div className="player-wrap"><video controls src={video.render.mp4} preload="none"/></div><div className="media-meta"><span>1080 × 1920 · {video.render.duration.toFixed(1)}s · {(video.render.bytes/1048576).toFixed(1)} MB</span><a className="secondary" href={video.render.mp4} download={`${video.id}.mp4`}><Icon name="upload" size={13}/> Download MP4</a></div><p className="disclosure">Visuals: {video.options?.visual_mode==='generated_video'?'xAI-generated motion scenes':'Animated AI images'}. Voice: {video.options?.voice===false?'off':video.options?.language==='en'?'English':'Urdu (experimental auto-detection)'}. Subtitles: {video.options?.subtitles===false?'off':'on'}. Captions use phrase-level timing; review Urdu pronunciation and subtitles before publishing.</p></>:<div className="render-placeholder"><Icon name="film" size={35}/><h3>{['failed','interrupted'].includes(video.status)?'Production needs attention':'Your video is being produced'}</h3><p>{video.scenes.filter(s=>s.status==='complete').length} of {video.scenes.length||3} scenes complete. The player appears after the MP4 is rendered.</p></div>}{['failed','interrupted','paused'].includes(video.status)&&video.scenes.length>0&&video.scenes.every(scene=>scene.status==='complete')&&<button className="primary" disabled={busy||studio?.workflow_version!==4||studio?.restart_required} onClick={()=>post(`videos/${video.id}/render_saved`)}>Render saved assets / no API charges</button>}{['failed','interrupted'].includes(video.status)&&<button className="secondary" disabled={busy} onClick={()=>post(`videos/${video.id}/resume`)}>Resume from checkpoints</button>}<ProductionDossier run={video}/><FinalReview run={video} billing={studio?.billing} onUpdated={id=>{if(id)setSelected(id);refresh().catch(e=>setError(e.message))}}/><div className="scene-list">{video.scenes.map(s=><details key={s.id}><summary><span>SCENE {String(s.id).padStart(2,'0')}</span><span>{s.status}</span></summary><p className={video.options?.language==='en'?'':'urdu'} lang={video.options?.language||'ur'} dir={video.options?.language==='en'?'ltr':'rtl'}>{s.narration}</p><p>{s.prompt}</p></details>)}</div></>:<div className="empty-state"><h3>Select a production</h3></div>}</div></div></section>}
- {tab==='Publishing'&&<><section className="info-card"><h2>Approval before autopilot.</h2><p>A real rendered MP4 and your approval are required. n8n handles platform uploads; a video becomes “Published” only after an actual external publication ID is received.</p></section><div className="publishing-grid"><section className="provider-card"><h2>Schedule a video</h2><form onSubmit={e=>{e.preventDefault();if(!video||!date)return;post(`videos/${video.id}/schedule`,{at:new Date(date).toISOString(),platforms})}}><label>Approved video<select value={video?.status==='approved'?video.id:''} onChange={e=>setSelected(e.target.value)} required><option value="" disabled>Select an approved video</option>{videos.filter(v=>v.status==='approved').map(v=><option value={v.id} key={v.id}>{v.title}</option>)}</select></label><label>Publish time · browser timezone<input type="datetime-local" required value={date} onChange={e=>setDate(e.target.value)}/></label><label>Connected platforms</label><div className="platform-checks">{studio?.publish_platforms.map(p=><label key={p}><input type="checkbox" checked={platforms.includes(p)} onChange={e=>setPlatforms(e.target.checked?[...platforms,p]:platforms.filter(x=>x!==p))}/>{p}</label>)}</div>{!studio?.publish_platforms.length&&<p>No publishing platforms configured. Connect and test an n8n publisher first.</p>}<button className="primary" disabled={busy||!platforms.length||video?.status!=='approved'}><Icon name="clock" size={15}/> Schedule publication</button></form></section><section className="recent-panel"><div className="section-heading"><h2>Publishing queue</h2></div>{!videos.some(v=>v.schedule)&&<div className="empty-state"><Icon name="clock" size={28}/><h3>Your calendar is clear.</h3><p>Approved stories will be ready to schedule here.</p></div>}{videos.filter(v=>v.schedule).map(v=><div className="schedule-row" key={v.id}><b>{v.title}</b><small>{new Date(v.schedule!.at).toLocaleString()} · {v.schedule!.platforms.join(', ')}</small><span className={'status '+v.status}>{statusLabel[v.status]}</span>{v.error&&<p className="inline-error">{v.error}</p>}{v.receipts?.map(r=><small key={r.platform}>{r.platform}: {r.external_id}</small>)}</div>)}</section></div></>}
- {tab==='Agent lab'&&<><div className="provider-grid"><section className="provider-card" data-lab="agents"><div className="provider-logo cyan"><Icon name="brain" size={24}/></div><h2>Story agent</h2><p>Your configured xAI or OpenAI script model writes English or Urdu stories with 1?6 scenes and structured output validation.</p></section><section className="provider-card" data-lab="character"><div className="provider-logo violet"><Icon name="film" size={24}/></div><h2>Character identity</h2><p>{studio?.character.description}</p><small>Prompt consistency is enabled. Exact facial identity requires a reference-image workflow.</small></section><section className="provider-card" data-lab="training"><div className="provider-logo pink"><Icon name="check" size={24}/></div><h2>Reviewed examples</h2><p>Export scripts you have reviewed and approved. No sample fixtures are included, and exporting does not start model training.</p><button className="secondary" disabled={busy} onClick={async()=>{const r=await post('training/export');if(r)setNotice(`${r.count} scripts saved to ${r.path}. ${r.notice}`)}}>Export JSONL <Icon name="external" size={13}/></button></section></div></>}
-</div><footer><span><span className="tiny-dot"/> ROSHNIFLOW <b>PRODUCTION WORKSPACE</b></span><span>Original stories. Real connections. Your creative control.</span><span>v2.0</span></footer></main></div>{modal&&<EstimateDialog onLocalCreated={id=>{setEditorProject(id);setModal(false);setTab('Editor');setSections(previous=>({...previous,Editor:'Exports'}))}} billing={studio?.billing} onClose={()=>setModal(false)} onCreated={id=>{setSelected(id);setModal(false);setTab('Workflow');refresh().catch(e=>setError(e.message))}}/>}</div>
+  const running = jobs.find(active);
+  const focused = jobs.find(job => job.id === selected) || running || jobs[0];
+  const videoReady = models?.builtin ? models.motion_ready : models?.ready;
+  const voiceAvailable = !models?.builtin || models.voice_languages?.includes(language);
+  const allowedDuration = models?.builtin && mode === 'video' ? 15 : duration;
+
+  useEffect(() => {
+    let stopped = false;
+    let pending = false;
+    async function refresh() {
+      if (pending) return;
+      pending = true;
+      try {
+        const result = await request<Job[]>('jobs');
+        if (!stopped) {
+          setJobs(result);
+          setPollError('');
+        }
+      } catch {
+        if (!stopped) setPollError('The local engine is disconnected. Reconnecting automatically.');
+      } finally {
+        pending = false;
+      }
+    }
+    void refresh();
+    const timer = setInterval(refresh, 2000);
+    return () => { stopped = true; clearInterval(timer); };
+  }, []);
+
+  async function checkModels() {
+    const state = await request<Models>('models');
+    setModels(state);
+    setAddress(state.url || '');
+  }
+
+  useEffect(() => {
+    void checkModels().catch(() => {});
+  }, [pollError]);
+
+  useEffect(() => {
+    if (models?.setup?.status !== 'installing') return;
+    const timer = setInterval(() => void request<Models>('models').then(setModels).catch(() => {}), 3000);
+    return () => clearInterval(timer);
+  }, [models?.setup?.status]);
+
+  function navigate(next: Screen) {
+    setScreen(next);
+    setError('');
+    if (next === 'Live workflow') setSelected(running?.id || '');
+  }
+
+  async function perform(action: () => Promise<void>) {
+    setBusy(true);
+    setError('');
+    try { await action(); }
+    catch (problem) { setError(problem instanceof Error ? problem.message : 'Local request failed.'); }
+    finally { setBusy(false); }
+  }
+
+  function start(event: FormEvent) {
+    event.preventDefault();
+    void perform(async () => {
+      const job = await request<Job>('jobs', {
+        kind: mode, title, brief, script, duration: allowedDuration, language,
+        voice: voice && !!voiceAvailable, subtitles
+      });
+      setJobs(current => [job, ...current.filter(item => item.id !== job.id)]);
+      setSelected(job.id);
+      setScreen('Live workflow');
+    });
+  }
+
+  function useScript(job: Job) {
+    if (typeof job.local_result?.script !== 'string') return;
+    setScript(job.local_result.script);
+    setTitle(job.title);
+    setMode('video');
+    navigate('Create video');
+  }
+
+  function details(job: Job) {
+    const url = videoUrl(job);
+    const text = job.local_result?.script;
+    return <>
+      {job.error && <p className="alert" role="alert">{job.error}</p>}
+      {url && <div className="output"><video controls preload="metadata" src={url} /><a className="primary" href={url} download>Download MP4</a></div>}
+      {typeof text === 'string' && <details open={job.kind === 'script'}>
+        <summary>Script</summary>
+        <pre dir="auto">{text}</pre>
+        <button type="button" className="secondary" onClick={() => useScript(job)}>Use this script</button>
+      </details>}
+    </>;
+  }
+
+  return <div className="shell">
+    <header className="topbar">
+      <div className="brand"><span className="brand-mark" aria-hidden="true">▶</span><div>roshniflow<small>Local video studio</small></div></div>
+      <span className="connection"><i className={pollError ? 'offline' : ''} />{pollError ? 'Engine offline' : !models ? 'Connecting' : 'Local engine online'}</span>
+    </header>
+    <nav className="navigation" aria-label="Workspace">
+      {pages.map(page => <button key={page} aria-current={page === screen ? 'page' : undefined} onClick={() => navigate(page)}>{page}</button>)}
+    </nav>
+    <main>
+      {pollError && <p className="alert" role="status">{pollError}</p>}
+      {error && <p className="alert" role="alert">{error}</p>}
+      {screen === 'Create video' && <>
+        <h1>Create a video</h1>
+        <p className="intro">Paste a script, or write one locally from an idea.</p>
+        <form className="panel" onSubmit={start}>
+          <div className="choice" aria-label="Script source">
+            <button type="button" aria-pressed={mode === 'video'} onClick={() => setMode('video')}>Paste a script</button>
+            <button type="button" aria-pressed={mode === 'script'} onClick={() => setMode('script')}>Write a script locally</button>
+          </div>
+          <label><span>Title <span className="muted">(optional)</span></span><input value={title} onChange={event => setTitle(event.target.value)} maxLength={120} /></label>
+          {mode === 'video' ? <label>Your script<textarea required minLength={3} maxLength={12000} value={script}
+            onChange={event => setScript(event.target.value)} dir="auto"
+            placeholder={'Scene 1\nVisuals: A hiker unfolds a map on a forest trail.\nNarration: Every step is a journey.'} />
+            {models?.builtin && <small>Use up to three scenes. Add Narration lines for voiceover or subtitles.</small>}
+          </label> : <label>Video idea<textarea required minLength={3} maxLength={12000} value={brief}
+            onChange={event => setBrief(event.target.value)} dir="auto" placeholder="A short story about taking the first step on a forest trail." /></label>}
+          <div className="fields">
+            <label>Language<select value={language} onChange={event => setLanguage(event.target.value)}>
+              <option value="en">English</option><option value="ur">Urdu</option>
+            </select></label>
+            <label>Duration<select value={allowedDuration} onChange={event => setDuration(Number(event.target.value))}>
+              {(models?.builtin && mode === 'video' ? [15] : [15, 30, 45, 60]).map(seconds => <option key={seconds} value={seconds}>{seconds} seconds</option>)}
+            </select></label>
+          </div>
+          {mode === 'video' && <div className="switches">
+            <label><input type="checkbox" checked={voice && !!voiceAvailable} disabled={!voiceAvailable} onChange={event => setVoice(event.target.checked)} /> Voiceover</label>
+            <label><input type="checkbox" checked={subtitles} onChange={event => setSubtitles(event.target.checked)} /> Subtitles</label>
+            {!voiceAvailable && <small>Offline voice is unavailable for this language.</small>}
+          </div>}
+          <div className="actions">
+            <button className="primary" disabled={busy || !!running || !!pollError || !(mode === 'video' ? videoReady : models?.script_ready)}>
+              {busy ? 'Starting…' : mode === 'video' ? 'Generate video locally' : 'Write script locally'}
+            </button>
+            {running ? <button type="button" className="secondary" onClick={() => navigate('Live workflow')}>View running job</button>
+              : models && !(mode === 'video' ? videoReady : models.script_ready) && <button type="button" className="secondary" onClick={() => navigate('Local models')}>Check local models</button>}
+          </div>
+          {mode === 'video' && models?.builtin && <small>Built-in CPU video is a 15-second draft. Scene generation can take several minutes.</small>}
+        </form>
+      </>}
+      {screen === 'Live workflow' && <>
+        <h1>Live workflow</h1>
+        <p className="intro">Follow the active node and open the result when it’s ready.</p>
+        {focused ? <section className="panel">
+          <label>Production<select value={focused.id} onChange={event => setSelected(event.target.value)}>
+            {jobs.map(job => <option key={job.id} value={job.id}>{job.title} · {label(job.status)}</option>)}
+          </select></label>
+          <p className="progress" role="status">{focused.progress || label(focused.status)}</p>
+          <ol className="flow" aria-label="Production nodes">
+            {Object.entries(focused.nodes || {}).map(([key, node]) => <li className={`node ${node.status}`} key={key} aria-current={node.status === 'running' ? 'step' : undefined}>
+              <strong>{stages[key as keyof typeof stages] || label(key)}</strong><span>{label(node.status)}</span>
+            </li>)}
+          </ol>
+          {details(focused)}
+        </section> : <section className="panel"><p>New productions will appear here.</p><button className="primary" onClick={() => navigate('Create video')}>Create video</button></section>}
+      </>}
+      {screen === 'Video library' && <>
+        <h1>Video library</h1>
+        <p className="intro">Open a finished video, download it, or reuse a saved script.</p>
+        <section className="panel library">
+          {jobs.length === 0 && <p>Your videos and scripts will appear here.</p>}
+          {jobs.map(job => <article key={job.id}>
+            <div><h2>{job.title}</h2><p className="muted status-label">{label(job.status)}</p></div>
+            <button className="secondary" onClick={() => { navigate('Live workflow'); setSelected(job.id); }}>{videoUrl(job) ? 'Open video' : 'View job'}</button>
+          </article>)}
+        </section>
+      </>}
+      {screen === 'Local models' && <>
+        <h1>Local models</h1>
+        <p className="intro">Check your installed models or connect a model server on this computer.</p>
+        <section className="panel">
+          <h2>{models?.builtin ? 'Built-in models' : 'Model server'}</h2>
+          <p role="status">{models?.setup?.message || models?.message || 'Checking models…'}</p>
+          <div className="actions">
+            <button className="secondary" disabled={busy} onClick={() => void perform(checkModels)}>Check models</button>
+            <button className="secondary" disabled={busy || !!running || models?.setup?.status === 'installing'}
+              onClick={() => void perform(async () => {
+                setModels(await request<Models>('setup', {}));
+                setAddress('');
+              })}>{models?.builtin && models.ready ? 'Verify or repair built-in models' : 'Set up built-in models'}</button>
+          </div>
+          <details>
+            <summary>Connect a local model server</summary>
+            <label>Server address<input type="url" value={address} onChange={event => setAddress(event.target.value)} placeholder="http://127.0.0.1:9099" /></label>
+            <button className="secondary" disabled={busy || !!running || !address.trim()} onClick={() => void perform(async () => setModels(await request<Models>('models', { url: address })))}>Save and test</button>
+          </details>
+        </section>
+      </>}
+    </main>
+  </div>;
 }

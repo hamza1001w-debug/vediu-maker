@@ -11,6 +11,7 @@ import subprocess
 import threading
 import uuid
 import telemetry
+from media_tools import ffmpeg, media_duration, run_ffmpeg, timestamp
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -49,15 +50,6 @@ def request(url, body=None, key=None, binary=False, headers=None):
     except (URLError, TimeoutError):
         if usage_id:telemetry.settle(studio.store,usage_id,error=True)
         raise RuntimeError(f'Cannot reach {urlparse(url).hostname}; check network access. An uncertain submission is not automatically retried.') from None
-
-
-def ffmpeg():
-    configured = os.environ.get('FFMPEG_PATH') or shutil.which('ffmpeg')
-    if configured: return configured
-    try:
-        import imageio_ffmpeg
-        return imageio_ffmpeg.get_ffmpeg_exe()
-    except ImportError: return None
 
 
 def capabilities():
@@ -109,24 +101,6 @@ def generate_script(topic, duration, character, language="ur", visual_mode="anim
         if language == 'ur' and not re.search('[\u0600-\u06ff]', scene['narration']): raise RuntimeError('Script narration must use Urdu script')
         if not isinstance(scene.get('prompt'), str) or not scene['prompt'].strip(): raise RuntimeError('Missing shot direction')
     return result
-
-
-def media_duration(path):
-    process = subprocess.run([ffmpeg(), '-hide_banner', '-i', str(path)], capture_output=True, timeout=30)
-    match = re.search(r'Duration: (\d+):(\d+):(\d+\.\d+)', process.stderr.decode(errors='replace'))
-    if not match: raise RuntimeError('Cannot read media duration')
-    h, m, s = map(float, match.groups())
-    return h * 3600 + m * 60 + s
-
-
-def run_ffmpeg(args, cwd):
-    p = subprocess.run([ffmpeg(), '-hide_banner', '-loglevel', 'error', '-y', *args], cwd=cwd, capture_output=True, timeout=900)
-    if p.returncode: raise RuntimeError('FFmpeg failed: ' + p.stderr.decode(errors='replace')[-1200:])
-
-
-def timestamp(seconds):
-    ms = round(seconds * 1000)
-    return f'{ms // 3600000:02}:{ms // 60000 % 60:02}:{ms // 1000 % 60:02},{ms % 1000:03}'
 
 
 def render_timing(durations, target_duration=None):

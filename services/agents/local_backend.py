@@ -58,15 +58,16 @@ def _status():
     try:
         result=call('/health')
         ready=result.get('ready') is True
-        return {'ready':ready,'provider':'local','models':result.get('models',{}),'message':'Local backend ready; no paid API estimate is required.' if ready else 'Your backend is reachable but has not reported ready=true. Load your script, video and voice models first.'}
+        import managed_models
+        return {'ready':ready,'script_ready':managed_models.installed(),'provider':'local','models':result.get('models',{}),'message':'Local model server is ready.' if ready else 'Your backend is reachable but has not reported ready=true. Load your script, video and voice models first.'}
     except ValueError as error:return {'ready':False,'provider':'local','message':str(error)}
-    except Exception:return {'ready':False,'provider':'local','message':'No compatible model server responded at the saved address. Start your model server, then test again. OpenAI and xAI will not be used.'}
+    except Exception:return {'ready':False,'provider':'local','message':'No compatible model server responded at the saved address. Start your model server, then test again.'}
 
 def generate(editor,p,body):
     if not configured_url():
         import managed_models
         return managed_models.video(editor,p,body)
-    from production import ffmpeg,media_duration
+    from media_tools import ffmpeg, media_duration
     import subprocess
     brief=str(body.get('brief','')).strip()
     if len(brief)<3:raise ValueError('Enter your production brief')
@@ -74,6 +75,8 @@ def generate(editor,p,body):
     if duration not in [15,30,45,60]:raise ValueError('Choose 15, 30, 45 or 60 seconds')
     request_id=uuid.uuid4().hex
     payload={'request_id':request_id,'brief':brief,'duration':duration,'language':body.get('language','en'),'voice':body.get('voice',True),'subtitles':body.get('subtitles',False),'provider':'local','allow_cloud':False}
+    if body.get('script'):
+        payload['script'] = body['script']
     p['local_backend_request']=payload;editor.save(p)
     result=call('/generate',payload,timeout=3600)
     if not isinstance(result.get('video_base64'),str):raise ValueError('Your backend must return video_base64 containing its completed MP4; see docs/LOCAL_BACKEND.md')
@@ -85,5 +88,5 @@ def generate(editor,p,body):
     if check.returncode:raise ValueError('Local backend returned an invalid MP4; existing files are preserved')
     actual=media_duration(part);part.replace(d/name)
     p['exports'].append({'file':name,'duration':actual,'created_at':__import__('time').time()})
-    p['local_result']={'script':result.get('script'),'models':result.get('models',{})}
+    p['local_result']={'script':body.get('script') or result.get('script'),'models':result.get('models',{})}
     p.update(status='ready',progress='Your local backend video is ready');editor.save(p)

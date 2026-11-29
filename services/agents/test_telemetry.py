@@ -182,19 +182,18 @@ class TelemetryTests(unittest.TestCase):
         restarted=LiveStudio(self.store,CHARACTER)
         self.assertEqual(restarted.get(v['id'])['status'],'interrupted')
         self.assertEqual(telemetry.dashboard(self.store)['month']['committed_usd'],1)
-    def test_sse_sends_real_snapshot_with_cursor(self):
-        self.create()
+    def test_previous_jobs_exclude_billing_fields(self):
+        previous=self.create()
         handler=type('TestHandler',(Handler,),{'studio':self.studio})
         server=ThreadingHTTPServer(('127.0.0.1',0),handler)
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
         try:
-            with urlopen(f'http://127.0.0.1:{server.server_port}/events',timeout=3) as response:
-                self.assertEqual(response.headers['Content-Type'],'text/event-stream')
-                self.assertTrue(response.readline().startswith(b'id: '))
-                self.assertEqual(response.readline(),b'event: studio\n')
-                snapshot=json.loads(response.readline().decode()[6:])
-                self.assertEqual(snapshot['videos'][0]['topic'],self.body['topic'])
-                self.assertIn('billing',snapshot)
+            with urlopen(f'http://127.0.0.1:{server.server_port}/local/jobs',timeout=3) as response:
+                jobs=json.load(response)
+                job=next(job for job in jobs if job['id']==previous['id'])
+                self.assertEqual(job['title'],self.body['topic'])
+                self.assertNotIn('budget_approval',job)
         finally:server.shutdown();server.server_close();thread.join()
+
 
 if __name__=='__main__':unittest.main()
